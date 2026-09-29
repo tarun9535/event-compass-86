@@ -8,3 +8,5 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- Event search uses in-browser sample data in src/lib/events.ts; column prefs saved per collector in localStorage — no backend connected yet.

@@ -1,24 +1,390 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Copy, Download, GitBranch,
+  Loader2, Moon, Search, Sun, XCircle, ShieldHalf,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Toaster } from "@/components/ui/sonner";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+import {
+  COLLECTORS, activeFields, evalNode, getEvents, isActive, labelFor, newGroup, toQuery,
+  type Collector, type EventRecord, type Group,
+} from "@/lib/events";
+import { ConditionBuilder } from "@/components/search/ConditionBuilder";
+import { DateRangePicker, fmt, presetRange, type Range } from "@/components/search/DateRangePicker";
+import { ColumnSettings, ResultsTable, type ColPrefs } from "@/components/search/ResultsTable";
 
-// No head() here: the home route inherits title/description/og/twitter from
-// __root.tsx, and ships no og:image so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
-  component: Index,
+  head: () => ({
+    meta: [
+      { title: "Event Search — SOCleus" },
+      { name: "description", content: "Condition-based full text event search across SOC collectors." },
+      { property: "og:title", content: "Event Search — SOCleus" },
+      { property: "og:description", content: "Condition-based full text event search across SOC collectors." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: SearchPage,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+const PAGE_SIZE = 10;
+const BASE_COLS = ["timestamp", "source_ip", "raw_event"];
+const prefsKey = (c: string) => `socleus.columns.${c}`;
+
+function tzLabel() {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (tz === "Asia/Kolkata" || tz === "Asia/Calcutta") return "IST";
+  const p = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(new Date());
+  return p.find((x) => x.type === "timeZoneName")?.value ?? tz;
+}
+
+function loadPrefs(c: string, fields: string[]): ColPrefs {
+  const def: ColPrefs = { order: [...BASE_COLS, ...fields.filter((f) => !BASE_COLS.includes(f))], hidden: [] };
+  try {
+    const raw = localStorage.getItem(prefsKey(c));
+    if (!raw) return def;
+    const p = JSON.parse(raw) as ColPrefs;
+    const order = p.order.filter((f) => def.order.includes(f));
+    def.order.forEach((f) => !order.includes(f) && order.push(f));
+    return { order, hidden: p.hidden.filter((h) => order.includes(h)) };
+  } catch { return def; }
+}
+
+function SearchPage() {
+  const [mounted, setMounted] = useState(false);
+  const [dark, setDark] = useState(false);
+  const [collector, setCollector] = useState<Collector>("RAH-FG-NG-FW-COLLECTOR");
+  const [range, setRange] = useState<Range>({ from: 0, to: 0 });
+  const [query, setQuery] = useState<Group>(newGroup("action"));
+  const [showBuilder, setShowBuilder] = useState(true);
+  const [applied, setApplied] = useState<Group | null>(null);
+  const [results, setResults] = useState<EventRecord[]>([]);
+  const [baseTotal, setBaseTotal] = useState(0);
+  const [resultRange, setResultRange] = useState<Range | null>(null);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState<"idle" | "success" | "error">("idle");
+  const [selected, setSelected] = useState<EventRecord | null>(null);
+  const [prefs, setPrefs] = useState<ColPrefs>({ order: BASE_COLS, hidden: [] });
+  const [tz, setTz] = useState("Local");
+
+  const fields = useMemo(() => {
+    if (!mounted) return BASE_COLS;
+    const e = getEvents(collector, Date.now())[0]!;
+    return Object.keys(e).filter((k) => !["id", "collector", "timestamp"].includes(k));
+  }, [collector, mounted]);
+
+  const loadLatest = useCallback((c: Collector) => {
+    const all = getEvents(c, Date.now());
+    setResults(all.slice(0, PAGE_SIZE));
+    setBaseTotal(PAGE_SIZE);
+    setApplied(null);
+    setResultRange(null);
+    setPage(1);
+    setStatus("success");
+  }, []);
+
+  useEffect(() => {
+    setMounted(true);
+    setTz(tzLabel());
+    setRange(presetRange("24h"));
+    const d = localStorage.getItem("socleus.theme") === "dark";
+    setDark(d);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+    if (mounted) localStorage.setItem("socleus.theme", dark ? "dark" : "light");
+  }, [dark, mounted]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    const f = Object.keys(getEvents(collector, Date.now())[0]!).filter((k) => !["id", "collector"].includes(k));
+    setPrefs(loadPrefs(collector, f));
+    setQuery(newGroup(f.includes("action") ? "action" : f.find((x) => !BASE_COLS.includes(x))));
+    loadLatest(collector);
+  }, [collector, mounted, loadLatest]);
+
+  const updatePrefs = (p: ColPrefs) => {
+    setPrefs(p);
+    localStorage.setItem(prefsKey(collector), JSON.stringify(p));
+  };
+
+  const forced = useMemo(() => (applied ? activeFields(applied) : new Set<string>()), [applied]);
+  const columns = useMemo(() => prefs.order.filter((f) => forced.has(f) || !prefs.hidden.includes(f)), [prefs, forced]);
+
+  const runSearch = () => {
+    let r = range;
+    if (range.preset) { r = presetRange(range.preset); setRange(r); }
+    setLoading(true);
+    setTimeout(() => {
+      try {
+        const inRange = getEvents(collector, Date.now()).filter((e) => e.timestamp >= r.from && e.timestamp <= r.to);
+        const hasCond = isActive(query);
+        const res = hasCond ? inRange.filter((e) => evalNode(e, query)) : inRange;
+        setBaseTotal(inRange.length);
+        setResults(res);
+        setApplied(hasCond ? structuredClone(query) : null);
+        setResultRange(r);
+        setPage(1);
+        setStatus("success");
+      } catch {
+        setStatus("error");
+        toast.error("Search failed");
+      } finally {
+        setLoading(false);
+      }
+    }, 350);
+  };
+
+  const clearAll = () => {
+    setQuery(newGroup(fields.includes("action") ? "action" : fields.find((x) => !BASE_COLS.includes(x))));
+    setRange(presetRange("24h"));
+    loadLatest(collector);
+    toast.success("Search cleared");
+  };
+
+  const reorder = (from: string, to: string) => {
+    const order = [...prefs.order];
+    const i = order.indexOf(from);
+    order.splice(i, 1);
+    order.splice(order.indexOf(to), 0, from);
+    updatePrefs({ ...prefs, order });
+  };
+
+  const totalPages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
+  const pageRows = results.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  const exportCsv = () => {
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [columns.map((c) => esc(c === "timestamp" ? `Timestamp (${tz})` : labelFor(c))).join(",")];
+    results.forEach((r) => lines.push(columns.map((c) => esc(c === "timestamp" ? fmt(r.timestamp) : r[c])).join(",")));
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: `${collector}-events.csv` });
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const queryText = toQuery(query);
+
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <TooltipProvider>
+      <div className="min-h-screen bg-background text-foreground">
+        <header className="flex items-center justify-between border-b border-border bg-card px-6 py-3">
+          <div className="flex items-center gap-3">
+            <ShieldHalf className="h-6 w-6 text-primary" />
+            <nav className="flex items-center gap-2 text-sm">
+              <span className="font-semibold">Search</span>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+              <span className="text-muted-foreground">Full Text</span>
+            </nav>
+          </div>
+          <Button variant="outline" size="icon" onClick={() => setDark((d) => !d)} aria-label="Toggle theme">
+            {dark ? <Sun /> : <Moon />}
+          </Button>
+        </header>
+
+        <main className="space-y-5 p-4 md:p-6">
+          <section className="rounded-xl border border-border bg-card p-5 shadow-sm">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <FieldRow label="Collector">
+                <Select value={collector} onValueChange={(v) => setCollector(v as Collector)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {COLLECTORS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </FieldRow>
+              <FieldRow label="Date And Time">
+                {mounted && <DateRangePicker value={range} onChange={setRange} />}
+              </FieldRow>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-3 md:flex-row md:items-center">
+              <label className="w-32 shrink-0 text-sm font-medium">Search Query <span className="text-destructive">*</span></label>
+              <Input
+                readOnly
+                value={queryText}
+                placeholder="Build conditions below — the query is generated automatically"
+                className="font-mono text-[13px]"
+                onKeyDown={(e) => e.key === "Enter" && runSearch()}
+              />
+              <div className="flex gap-2">
+                <IconBtn tip={showBuilder ? "Hide condition builder" : "Show condition builder"} onClick={() => setShowBuilder((s) => !s)} className="bg-destructive/10 text-destructive hover:bg-destructive/20">
+                  <GitBranch />
+                </IconBtn>
+                <IconBtn tip="Clear search" onClick={clearAll} className="bg-accent text-accent-foreground hover:bg-accent/70">
+                  <XCircle />
+                </IconBtn>
+                <IconBtn tip="Search" onClick={runSearch} className="bg-primary text-primary-foreground hover:bg-primary/90" disabled={loading}>
+                  {loading ? <Loader2 className="animate-spin" /> : <Search />}
+                </IconBtn>
+              </div>
+            </div>
+
+            {showBuilder && (
+              <div className="mt-4">
+                <ConditionBuilder group={query} fields={fields} onChange={setQuery} onSubmit={runSearch} />
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-xl border border-border bg-card p-5 shadow-sm">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                {applied ? (
+                  <p className="text-sm font-semibold text-primary">
+                    Found <span className="mx-1 tabular-nums">{results.length}</span> records out of
+                    <span className="mx-1 tabular-nums">{baseTotal}</span>
+                  </p>
+                ) : (
+                  <p className="text-sm font-semibold text-primary">
+                    Total records fetched: <span className="tabular-nums">{results.length}</span>
+                    {!resultRange && <span className="ml-2 font-normal text-muted-foreground">(latest events)</span>}
+                  </p>
+                )}
+                <p className="mt-0.5 font-mono text-[13px] text-muted-foreground">
+                  {resultRange ? `${fmt(resultRange.from)} to ${fmt(resultRange.to)}` : `Latest ${PAGE_SIZE} events from ${collector}`}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <ColumnSettings
+                  prefs={prefs}
+                  forced={forced}
+                  onChange={updatePrefs}
+                  onReset={() => { localStorage.removeItem(prefsKey(collector)); setPrefs(loadPrefs(collector, [...fields])); }}
+                />
+                <Button variant="outline" size="sm" onClick={exportCsv} disabled={!results.length}><Download /> Export</Button>
+                {status !== "idle" && (
+                  <span className={cn(
+                    "rounded-full px-3 py-1 text-xs font-semibold",
+                    status === "success" ? "bg-success text-success-foreground" : "bg-destructive text-destructive-foreground",
+                  )}>
+                    {loading ? "Searching…" : status === "success" ? "Success" : "Error"}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {mounted && (
+              <ResultsTable
+                rows={pageRows}
+                columns={columns}
+                tzLabel={tz}
+                highlight={forced}
+                onRowClick={setSelected}
+                onReorder={reorder}
+                loading={loading}
+              />
+            )}
+
+            <Pagination page={page} total={totalPages} count={results.length} onChange={setPage} />
+          </section>
+        </main>
+
+        <footer className="px-6 pb-4 text-right text-xs text-muted-foreground">
+          Powered by <span className="font-semibold text-foreground">CyberEvolve</span>
+        </footer>
+
+        <Sheet open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
+          <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+            {selected && <EventDetail rec={selected} tz={tz} />}
+          </SheetContent>
+        </Sheet>
+        <Toaster />
+      </div>
+    </TooltipProvider>
+  );
+}
+
+function FieldRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2 md:flex-row md:items-center">
+      <label className="w-32 shrink-0 text-sm font-medium">{label} <span className="text-destructive">*</span></label>
+      <div className="flex-1">{children}</div>
     </div>
+  );
+}
+
+function IconBtn({ tip, className, ...p }: React.ComponentProps<"button"> & { tip: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button aria-label={tip} className={cn("inline-flex h-9 w-9 items-center justify-center rounded-md transition-colors disabled:opacity-60 [&_svg]:h-4 [&_svg]:w-4", className)} {...p} />
+      </TooltipTrigger>
+      <TooltipContent>{tip}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function Pagination({ page, total, count, onChange }: { page: number; total: number; count: number; onChange: (p: number) => void }) {
+  const nums: (number | "…")[] = [];
+  for (let i = 1; i <= total; i++) {
+    if (i === 1 || i === total || Math.abs(i - page) <= 1) nums.push(i);
+    else if (nums[nums.length - 1] !== "…") nums.push("…");
+  }
+  const from = count ? (page - 1) * PAGE_SIZE + 1 : 0;
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+      <span className="text-muted-foreground">
+        Showing {from}–{Math.min(page * PAGE_SIZE, count)} of {count} · Page {page} of {total}
+      </span>
+      <div className="flex items-center gap-1">
+        <Button variant="ghost" size="icon" disabled={page === 1} onClick={() => onChange(1)} aria-label="First page"><ChevronsLeft /></Button>
+        <Button variant="ghost" size="icon" disabled={page === 1} onClick={() => onChange(page - 1)} aria-label="Previous page"><ChevronLeft /></Button>
+        {nums.map((n, i) =>
+          n === "…" ? <span key={`e${i}`} className="px-2 text-muted-foreground">…</span> : (
+            <Button key={n} variant={n === page ? "default" : "ghost"} size="icon" onClick={() => onChange(n)}>{n}</Button>
+          ),
+        )}
+        <Button variant="ghost" size="icon" disabled={page === total} onClick={() => onChange(page + 1)} aria-label="Next page"><ChevronRight /></Button>
+        <Button variant="ghost" size="icon" disabled={page === total} onClick={() => onChange(total)} aria-label="Last page"><ChevronsRight /></Button>
+      </div>
+    </div>
+  );
+}
+
+function EventDetail({ rec, tz }: { rec: EventRecord; tz: string }) {
+  const entries = Object.entries(rec).filter(([k]) => k !== "id" && k !== "raw_event");
+  const copy = () => {
+    navigator.clipboard.writeText(JSON.stringify(rec, null, 2));
+    toast.success("Event copied");
+  };
+  return (
+    <>
+      <SheetHeader>
+        <SheetTitle>Event details</SheetTitle>
+        <SheetDescription className="font-mono text-xs">{fmt(rec.timestamp)} ({tz}) · {rec.source_ip}</SheetDescription>
+      </SheetHeader>
+      <div className="mt-5 space-y-5">
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-sm font-semibold">Raw event</h3>
+            <Button variant="outline" size="sm" onClick={copy}><Copy /> Copy JSON</Button>
+          </div>
+          <pre className="whitespace-pre-wrap break-all rounded-md bg-muted p-3 font-mono text-xs">{rec.raw_event}</pre>
+        </div>
+        <div>
+          <h3 className="mb-2 text-sm font-semibold">Parsed fields</h3>
+          <dl className="divide-y divide-border rounded-md border border-border">
+            {entries.map(([k, v]) => (
+              <div key={k} className="grid grid-cols-[40%_60%] gap-2 px-3 py-2 text-sm">
+                <dt className="font-mono text-xs text-muted-foreground">{k}</dt>
+                <dd className="break-all font-mono text-xs">
+                  {k === "timestamp" ? `${fmt(v as number)} (${tz}) · ${new Date(v as number).toISOString()}` : String(v)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </div>
+    </>
   );
 }
