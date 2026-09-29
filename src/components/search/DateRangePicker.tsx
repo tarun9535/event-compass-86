@@ -55,7 +55,7 @@ export function DateRangePicker({ value, onChange }: { value: Range; onChange: (
           className="flex h-9 w-full items-center justify-between rounded-md border border-input bg-background px-3 text-left text-sm hover:border-ring"
         >
           <span className="truncate font-mono text-[13px]">
-            {value.preset && <span className="mr-2 rounded bg-accent px-1.5 py-0.5 font-sans text-xs text-accent-foreground">{PRESETS.find((p) => p.id === value.preset)?.label}</span>}
+            {value.preset && <span className="mr-2 hidden rounded bg-accent xl:inline px-1.5 py-0.5 font-sans text-xs text-accent-foreground">{PRESETS.find((p) => p.id === value.preset)?.label}</span>}
             {fmt(value.from)} to {fmt(value.to)}
           </span>
           <CalendarClock className="h-4 w-4 shrink-0 text-muted-foreground" />

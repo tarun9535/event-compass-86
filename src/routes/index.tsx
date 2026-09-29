@@ -108,7 +108,7 @@ function SearchPage() {
     if (!mounted) return;
     const f = Object.keys(getEvents(collector, Date.now())[0]!).filter((k) => !["id", "collector"].includes(k));
     setPrefs(loadPrefs(collector, f));
-    setQuery(newGroup(f.find((x) => !BASE_COLS.includes(x))));
+    setQuery(newGroup(f.includes("action") ? "action" : f.find((x) => !BASE_COLS.includes(x))));
     loadLatest(collector);
   }, [collector, mounted, loadLatest]);
 
@@ -145,7 +145,7 @@ function SearchPage() {
   };
 
   const clearAll = () => {
-    setQuery(newGroup(fields.find((x) => !BASE_COLS.includes(x))));
+    setQuery(newGroup(fields.includes("action") ? "action" : fields.find((x) => !BASE_COLS.includes(x))));
     setRange(presetRange("24h"));
     loadLatest(collector);
     toast.success("Search cleared");
