@@ -77,7 +77,7 @@ function SearchPage() {
 
   const fields = useMemo(() => {
     if (!mounted) return BASE_COLS;
-    const e = getEvents(collector, Date.now())[0];
+    const e = getEvents(collector, Date.now())[0]!;
     return Object.keys(e).filter((k) => !["id", "collector", "timestamp"].includes(k));
   }, [collector, mounted]);
 
@@ -106,7 +106,7 @@ function SearchPage() {
 
   useEffect(() => {
     if (!mounted) return;
-    const f = Object.keys(getEvents(collector, Date.now())[0]).filter((k) => !["id", "collector"].includes(k));
+    const f = Object.keys(getEvents(collector, Date.now())[0]!).filter((k) => !["id", "collector"].includes(k));
     setPrefs(loadPrefs(collector, f));
     setQuery(newGroup(f.find((x) => !BASE_COLS.includes(x))));
     loadLatest(collector);
