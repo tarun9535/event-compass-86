@@ -13,12 +13,12 @@ import { Toaster } from "@/components/ui/sonner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
-  COLLECTORS, activeFields, evalNode, getEvents, isActive, labelFor, newGroup, toQuery,
+  COLLECTORS, activeConds, activeFields, highlightTerms, uid, type Condition, evalNode, getEvents, isActive, labelFor, newGroup, toQuery,
   type Collector, type EventRecord, type Group,
 } from "@/lib/events";
 import { ConditionBuilder } from "@/components/search/ConditionBuilder";
 import { DateRangePicker, fmt, presetRange, type Range } from "@/components/search/DateRangePicker";
-import { ColumnSettings, ResultsTable, type ColPrefs } from "@/components/search/ResultsTable";
+import { ColumnSettings, Direction, ResultsTable, type ColPrefs } from "@/components/search/ResultsTable";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -70,7 +70,6 @@ function SearchPage() {
   const [resultRange, setResultRange] = useState<Range | null>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState<"idle" | "success" | "error">("idle");
   const [selected, setSelected] = useState<EventRecord | null>(null);
   const [prefs, setPrefs] = useState<ColPrefs>({ order: BASE_COLS, hidden: [] });
   const [tz, setTz] = useState("Local");
@@ -82,13 +81,16 @@ function SearchPage() {
   }, [collector, mounted]);
 
   const loadLatest = useCallback((c: Collector) => {
-    const all = getEvents(c, Date.now());
-    setResults(all.slice(0, PAGE_SIZE));
-    setBaseTotal(PAGE_SIZE);
-    setApplied(null);
-    setResultRange(null);
-    setPage(1);
-    setStatus("success");
+    setLoading(true);
+    setTimeout(() => {
+      const all = getEvents(c, Date.now());
+      setResults(all.slice(0, PAGE_SIZE));
+      setBaseTotal(PAGE_SIZE);
+      setApplied(null);
+      setResultRange(null);
+      setPage(1);
+      setLoading(false);
+    }, 500);
   }, []);
 
   useEffect(() => {
@@ -120,28 +122,38 @@ function SearchPage() {
   const forced = useMemo(() => (applied ? activeFields(applied) : new Set<string>()), [applied]);
   const columns = useMemo(() => prefs.order.filter((f) => forced.has(f) || !prefs.hidden.includes(f)), [prefs, forced]);
 
-  const runSearch = () => {
+  const runSearch = (q: Group = query) => {
     let r = range;
     if (range.preset) { r = presetRange(range.preset); setRange(r); }
     setLoading(true);
     setTimeout(() => {
       try {
         const inRange = getEvents(collector, Date.now()).filter((e) => e.timestamp >= r.from && e.timestamp <= r.to);
-        const hasCond = isActive(query);
-        const res = hasCond ? inRange.filter((e) => evalNode(e, query)) : inRange;
+        const hasCond = isActive(q);
+        const res = hasCond ? inRange.filter((e) => evalNode(e, q)) : inRange;
         setBaseTotal(inRange.length);
         setResults(res);
-        setApplied(hasCond ? structuredClone(query) : null);
+        setApplied(hasCond ? structuredClone(q) : null);
         setResultRange(r);
         setPage(1);
-        setStatus("success");
       } catch {
-        setStatus("error");
         toast.error("Search failed");
       } finally {
         setLoading(false);
       }
-    }, 350);
+    }, 600);
+  };
+
+  const addFilter = (field: string, value: string, exclude: boolean) => {
+    const cond: Condition = { kind: "cond", id: uid(), field, op: exclude ? "NOT_EQUALS" : "EQUALS", value };
+    const kids = query.children.filter(isActive);
+    const next: Group = query.logic === "AND"
+      ? { ...query, children: [...kids, cond] }
+      : { kind: "group", id: uid(), logic: "AND", children: [...(kids.length ? [{ ...query, children: kids }] : []), cond] };
+    setQuery(next);
+    setShowBuilder(true);
+    toast.success(`${exclude ? "Excluded" : "Filtered"}: ${field} ${exclude ? "!=" : "="} ${value}`);
+    runSearch(next);
   };
 
   const clearAll = () => {
@@ -223,7 +235,7 @@ function SearchPage() {
                 <IconBtn tip="Clear search" onClick={clearAll} className="bg-accent text-accent-foreground hover:bg-accent/70">
                   <XCircle />
                 </IconBtn>
-                <IconBtn tip="Search" onClick={runSearch} className="bg-primary text-primary-foreground hover:bg-primary/90" disabled={loading}>
+                <IconBtn tip="Search" onClick={() => runSearch()} className="bg-primary text-primary-foreground hover:bg-primary/90" disabled={loading}>
                   {loading ? <Loader2 className="animate-spin" /> : <Search />}
                 </IconBtn>
               </div>
@@ -231,7 +243,7 @@ function SearchPage() {
 
             {showBuilder && (
               <div className="mt-4">
-                <ConditionBuilder group={query} fields={fields} onChange={setQuery} onSubmit={runSearch} />
+                <ConditionBuilder group={query} fields={fields} onChange={setQuery} onSubmit={() => runSearch()} />
               </div>
             )}
           </section>
@@ -262,12 +274,13 @@ function SearchPage() {
                   onReset={() => { localStorage.removeItem(prefsKey(collector)); setPrefs(loadPrefs(collector, [...fields])); }}
                 />
                 <Button variant="outline" size="sm" onClick={exportCsv} disabled={!results.length}><Download /> Export</Button>
-                {status !== "idle" && (
-                  <span className={cn(
-                    "rounded-full px-3 py-1 text-xs font-semibold",
-                    status === "success" ? "bg-success text-success-foreground" : "bg-destructive text-destructive-foreground",
-                  )}>
-                    {loading ? "Searching…" : status === "success" ? "Success" : "Error"}
+                {loading && (
+                  <span className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary" role="status">
+                    <span className="relative flex h-2.5 w-2.5">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
+                      <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-primary" />
+                    </span>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading…
                   </span>
                 )}
               </div>
@@ -282,6 +295,7 @@ function SearchPage() {
                 onRowClick={setSelected}
                 onReorder={reorder}
                 loading={loading}
+                onAddFilter={addFilter}
               />
             )}
 
@@ -295,7 +309,7 @@ function SearchPage() {
 
         <Sheet open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
           <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
-            {selected && <EventDetail rec={selected} tz={tz} />}
+            {selected && <EventDetail rec={selected} tz={tz} conds={activeConds(applied)} />}
           </SheetContent>
         </Sheet>
         <Toaster />
@@ -351,11 +365,20 @@ function Pagination({ page, total, count, onChange }: { page: number; total: num
   );
 }
 
-function EventDetail({ rec, tz }: { rec: EventRecord; tz: string }) {
+function Mark({ text, terms }: { text: string; terms: string[] }) {
+  if (!terms.length) return <>{text}</>;
+  const esc = terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).sort((a, b) => b.length - a.length);
+  const re = new RegExp(`(${esc.join("|")})`, "gi");
+  const parts = text.split(re);
+  return <>{parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded bg-warning/40 px-0.5 text-foreground">{p}</mark> : p))}</>;
+}
+
+function EventDetail({ rec, tz, conds }: { rec: EventRecord; tz: string; conds: Condition[] }) {
   const entries = Object.entries(rec).filter(([k]) => k !== "id" && k !== "raw_event");
-  const copy = () => {
-    navigator.clipboard.writeText(JSON.stringify(rec, null, 2));
-    toast.success("Event copied");
+  const filtered = new Set(conds.map((c) => c.field));
+  const copy = (text: string, label: string) => {
+    navigator.clipboard.writeText(text);
+    toast.success(`${label} copied`);
   };
   return (
     <>
@@ -367,21 +390,35 @@ function EventDetail({ rec, tz }: { rec: EventRecord; tz: string }) {
         <div>
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-sm font-semibold">Raw event</h3>
-            <Button variant="outline" size="sm" onClick={copy}><Copy /> Copy JSON</Button>
+            <Button variant="outline" size="sm" onClick={() => copy(JSON.stringify(rec, null, 2), "Event")}><Copy /> Copy JSON</Button>
           </div>
-          <pre className="whitespace-pre-wrap break-all rounded-md bg-muted p-3 font-mono text-xs">{rec.raw_event}</pre>
+          <pre className="whitespace-pre-wrap break-all rounded-md bg-muted p-3 font-mono text-xs"><Mark text={rec.raw_event} terms={highlightTerms(conds)} /></pre>
         </div>
         <div>
           <h3 className="mb-2 text-sm font-semibold">Parsed fields</h3>
           <dl className="divide-y divide-border rounded-md border border-border">
-            {entries.map(([k, v]) => (
-              <div key={k} className="grid grid-cols-[40%_60%] gap-2 px-3 py-2 text-sm">
-                <dt className="font-mono text-xs text-muted-foreground">{k}</dt>
-                <dd className="break-all font-mono text-xs">
-                  {k === "timestamp" ? `${fmt(v as number)} (${tz}) · ${new Date(v as number).toISOString()}` : String(v)}
-                </dd>
-              </div>
-            ))}
+            {entries.map(([k, v]) => {
+              const shown = k === "timestamp" ? `${fmt(v as number)} (${tz}) · ${new Date(v as number).toISOString()}` : String(v ?? "");
+              const hit = filtered.has(k);
+              return (
+                <div key={k} className={cn("group grid grid-cols-[40%_60%] gap-2 px-3 py-2 text-sm", hit && "border-l-2 border-l-primary bg-primary/5")}>
+                  <dt className={cn("font-mono text-xs", hit ? "font-semibold text-primary" : "text-muted-foreground")}>{k}</dt>
+                  <dd className="flex items-start justify-between gap-2 break-all font-mono text-xs">
+                    <span>
+                      {k === "direction" && shown ? <Direction v={shown} /> : shown === "" ? <span className="text-muted-foreground italic">(blank)</span> : <Mark text={shown} terms={highlightTerms(conds, k)} />}
+                    </span>
+                    {shown !== "" && (
+                      <button
+                        aria-label={`Copy ${k}`}
+                        title="Copy value"
+                        onClick={() => copy(k === "timestamp" ? fmt(v as number) : shown, k)}
+                        className="shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
+                      ><Copy className="h-3.5 w-3.5" /></button>
+                    )}
+                  </dd>
+                </div>
+              );
+            })}
           </dl>
         </div>
       </div>

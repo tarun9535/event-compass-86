@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Columns3, GripVertical, RotateCcw, Lock } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowDownLeft, ArrowUpRight, Columns3, GripVertical, RotateCcw, Lock, CirclePlus, CircleMinus } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -65,8 +66,9 @@ export function ColumnSettings({
 }
 
 export function ResultsTable({
-  rows, columns, tzLabel, highlight, onRowClick, onReorder, loading,
+  rows, columns, tzLabel, highlight, onRowClick, onReorder, loading, onAddFilter,
 }: {
+  onAddFilter: (field: string, value: string, exclude: boolean) => void;
   rows: EventRecord[];
   columns: string[];
   tzLabel: string;
@@ -104,29 +106,72 @@ export function ResultsTable({
             ))}
           </tr>
         </thead>
-        <tbody className={cn(loading && "opacity-40")}>
-          {rows.length === 0 && (
-            <tr><td colSpan={columns.length} className="px-3 py-16 text-center text-muted-foreground">No records match your search.</td></tr>
-          )}
-          {rows.map((r) => (
-            <tr key={r.id} onClick={() => onRowClick(r)} className="cursor-pointer border-b border-border last:border-0 hover:bg-accent/60">
+        <tbody>
+          {loading && Array.from({ length: 10 }).map((_, i) => (
+            <tr key={`sk${i}`} className="border-b border-border last:border-0">
               {columns.map((c) => (
-                <td
-                  key={c}
-                  className={cn(
-                    "px-3 py-2.5 text-muted-foreground",
-                    c === "raw_event" ? "max-w-[360px] truncate font-mono text-xs" : "whitespace-nowrap",
-                    c === "timestamp" && "font-mono text-xs text-foreground",
-                    highlight.has(c) && "bg-primary/5 text-foreground",
-                  )}
-                >
-                  {c === "timestamp" ? fmt(r.timestamp) : (r[c] ?? "—")}
+                <td key={c} className="px-3 py-3">
+                  <Skeleton className={cn("h-3.5", c === "raw_event" ? "w-72" : c === "timestamp" ? "w-36" : "w-20")} style={{ animationDelay: `${i * 60}ms` }} />
                 </td>
               ))}
+            </tr>
+          ))}
+          {!loading && rows.length === 0 && (
+            <tr><td colSpan={columns.length} className="px-3 py-16 text-center text-muted-foreground">No records match your search.</td></tr>
+          )}
+          {!loading && rows.map((r) => (
+            <tr key={r.id} onClick={() => onRowClick(r)} className="animate-fade-in cursor-pointer border-b border-border last:border-0 hover:bg-accent/60">
+              {columns.map((c) => {
+                const v = r[c];
+                const blank = v === undefined || v === null || v === "";
+                const filterable = !blank && c !== "timestamp" && c !== "raw_event";
+                return (
+                  <td
+                    key={c}
+                    className={cn(
+                      "group/cell relative px-3 py-2.5 text-muted-foreground",
+                      c === "raw_event" ? "max-w-[360px] truncate font-mono text-xs" : "whitespace-nowrap",
+                      c === "timestamp" && "font-mono text-xs text-foreground",
+                      highlight.has(c) && "bg-primary/5 text-foreground",
+                    )}
+                  >
+                    {c === "timestamp" ? fmt(r.timestamp) : c === "direction" && !blank ? <Direction v={String(v)} /> : blank ? "" : v}
+                    {filterable && (
+                      <span className="ml-1.5 inline-flex gap-0.5 align-middle opacity-0 transition-opacity group-hover/cell:opacity-100">
+                        <button
+                          title={`Filter: ${c} = ${v}`}
+                          aria-label="Add as filter"
+                          className="text-primary hover:scale-110"
+                          onClick={(e) => { e.stopPropagation(); onAddFilter(c, String(v), false); }}
+                        ><CirclePlus className="h-3.5 w-3.5" /></button>
+                        <button
+                          title={`Exclude: ${c} != ${v}`}
+                          aria-label="Exclude value"
+                          className="text-destructive hover:scale-110"
+                          onClick={(e) => { e.stopPropagation(); onAddFilter(c, String(v), true); }}
+                        ><CircleMinus className="h-3.5 w-3.5" /></button>
+                      </span>
+                    )}
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>
       </table>
     </div>
+  );
+}
+
+export function Direction({ v }: { v: string }) {
+  const inbound = v.toLowerCase() === "inbound";
+  return (
+    <span className={cn(
+      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
+      inbound ? "bg-primary/10 text-primary" : "bg-destructive/10 text-destructive",
+    )}>
+      {inbound ? <ArrowDownLeft className="h-3 w-3" /> : <ArrowUpRight className="h-3 w-3" />}
+      {v}
+    </span>
   );
 }
