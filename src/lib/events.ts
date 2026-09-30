@@ -49,7 +49,7 @@ export const FIELD_LABELS: Record<string, string> = {
   raw_event: "Raw Event",
 };
 export const labelFor = (f: string) =>
-  FIELD_LABELS[f] ?? f.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+  FIELD_LABELS[f] ?? f.split("_").map((w) => (w[0] ?? "").toUpperCase() + w.slice(1)).join(" ");
 
 // ---------- deterministic mock data ----------
 function rng(seed: number) {
@@ -59,7 +59,7 @@ function rng(seed: number) {
   };
 }
 
-const pick = <T,>(r: () => number, arr: readonly T[]) => arr[Math.floor(r() * arr.length)];
+const pick = <T,>(r: () => number, arr: readonly T[]) => arr[Math.floor(r() * arr.length)] as T;
 const ip = (r: () => number, pre = "10.") =>
   pre + [0, 0, 0].slice(pre.split(".").length - 1).map(() => Math.floor(r() * 254) + 1).join(".");
 
@@ -72,6 +72,7 @@ function makeFields(c: Collector, r: () => number): Record<string, string | numb
     case "RAH-FG-NG-FW-COLLECTOR":
       return {
         devname: "RAH-FG-01",
+        direction: pick(r, ["Inbound", "Outbound"]),
         action: pick(r, ["deny", "accept", "close", "dns", "client-rst", "server-rst", "timeout"]),
         application_category: pick(r, ["unscanned", "Web.Client", "Network.Service", "Collaboration", "Video/Audio"]),
         destination_country: pick(r, COUNTRIES),
@@ -97,6 +98,7 @@ function makeFields(c: Collector, r: () => number): Record<string, string | numb
       };
     case "RAH-CSCO-SW-COLLECTOR":
       return {
+        direction: pick(r, ["Inbound", "Outbound"]),
         interface: `Gi1/0/${Math.floor(r() * 48) + 1}`,
         vlan: pick(r, [10, 20, 30, 99, 200]),
         severity: Math.floor(r() * 7),
@@ -109,6 +111,7 @@ function makeFields(c: Collector, r: () => number): Record<string, string | numb
         user: pick(r, USERS) + "@rah.com",
         operation: pick(r, ["Send", "MailboxLogin", "New-InboxRule", "HardDelete", "MoveToDeletedItems", "Set-Mailbox"]),
         workload: "Exchange",
+        direction: pick(r, ["Inbound", "Outbound"]),
         client_ip: ip(r, "49."),
         result_status: pick(r, ["Succeeded", "Failed", "PartiallySucceeded"]),
         destination_country: pick(r, COUNTRIES),
@@ -117,6 +120,7 @@ function makeFields(c: Collector, r: () => number): Record<string, string | numb
     case "sentinelOne":
       return {
         host: pick(r, HOSTS),
+        direction: pick(r, ["Inbound", "Outbound"]),
         user: pick(r, USERS),
         threat_name: pick(r, ["Trojan.GenericKD", "PUA.Adware", "Ransom.Lockbit", "Mimikatz", "None", "Cobalt.Beacon"]),
         file_path: pick(r, ["C:\\Users\\Public\\a.exe", "C:\\Windows\\Temp\\x.ps1", "C:\\ProgramData\\upd.dll", "D:\\share\\invoice.docm"]),
@@ -132,19 +136,20 @@ export function getEvents(c: Collector, now: number): EventRecord[] {
   const key = c + Math.floor(now / 60000);
   if (cache.has(key)) return cache.get(key)!;
   const r = rng(COLLECTORS.indexOf(c) * 7919 + 17);
-  const n = 380 + Math.floor(r() * 120);
+  const n = 1000;
   const list: EventRecord[] = [];
   let t = now - 5000;
   for (let i = 0; i < n; i++) {
-    t -= Math.floor(r() * 400000) + 5000; // spread across ~1-2 days
+    t -= Math.floor(r() * 160000) + 5000; // 1000 events spread across ~1 day
     const src = ip(r, "10.");
     const f = makeFields(c, r);
+    for (const k of Object.keys(f)) if (r() < 0.07) (f as Record<string, string | number>)[k] = ""; // some blank cells
     const d = new Date(t);
     const pri = pick(r, [12, 13, 14]);
     const raw =
       `<${pri}>date=${d.toISOString().slice(0, 10)} time=${d.toISOString().slice(11, 19)} ` +
       `srcip=${src} ` +
-      Object.entries(f).map(([k, v]) => `${k}=${typeof v === "string" && /\s/.test(v) ? `"${v}"` : v}`).join(" ");
+      Object.entries(f).filter(([, v]) => v !== "").map(([k, v]) => `${k}=${typeof v === "string" && /\s/.test(v) ? `"${v}"` : v}`).join(" ");
     list.push({ id: `${c}-${i}`, timestamp: t, source_ip: src, raw_event: raw, collector: c, ...f } as EventRecord);
   }
   cache.set(key, list);
@@ -212,4 +217,23 @@ export function toQuery(n: Node, root = true): string {
   if (!parts.length) return "";
   const j = parts.join(` ${n.logic} `);
   return root || parts.length === 1 ? j : `(${j})`;
+}
+
+export function activeConds(n: Node | null, out: Condition[] = []): Condition[] {
+  if (!n) return out;
+  if (n.kind === "cond") { if (isActive(n)) out.push(n); }
+  else n.children.forEach((c) => activeConds(c, out));
+  return out;
+}
+
+/** Text fragments to highlight for a given field (or any field when undefined). */
+export function highlightTerms(conds: Condition[], field?: string): string[] {
+  const t: string[] = [];
+  conds.forEach((c) => {
+    if (field && c.field !== field) return;
+    if (NO_VALUE_OPS.includes(c.op) || c.op.startsWith("NOT") || c.op === "REGEX") return;
+    if (c.op === "IN") c.value.split(",").map((x) => x.trim()).filter(Boolean).forEach((x) => t.push(x));
+    else if (c.value.trim()) t.push(c.value.trim());
+  });
+  return t;
 }

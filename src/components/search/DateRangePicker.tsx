@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import type { DateRange } from "react-day-picker";
 import { CalendarClock } from "lucide-react";
 import { format } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 
 export type Range = { from: number; to: number; preset?: string };
@@ -25,22 +27,31 @@ export const presetRange = (id: string): Range => {
 };
 
 export const fmt = (t: number) => format(new Date(t), "yyyy-MM-dd HH:mm:ss");
-const toLocalInput = (t: number) => format(new Date(t), "yyyy-MM-dd'T'HH:mm:ss");
+const toTime = (t: number) => format(new Date(t), "HH:mm:ss");
+const combine = (d: Date, time: string) => {
+  const [h = 0, m = 0, sec = 0] = time.split(":").map(Number);
+  const x = new Date(d); x.setHours(h, m, sec || 0, 0); return x.getTime();
+};
 
 export function DateRangePicker({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
   const [open, setOpen] = useState(false);
-  const [from, setFrom] = useState(toLocalInput(value.from));
-  const [to, setTo] = useState(toLocalInput(value.to));
+  const [days, setDays] = useState<DateRange | undefined>();
+  const [fromT, setFromT] = useState("00:00:00");
+  const [toT, setToT] = useState("23:59:59");
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    if (open) { setFrom(toLocalInput(value.from)); setTo(toLocalInput(value.to)); setErr(""); }
+    if (open) {
+      setDays({ from: new Date(value.from), to: new Date(value.to) });
+      setFromT(toTime(value.from)); setToT(toTime(value.to)); setErr("");
+    }
   }, [open, value]);
 
   const apply = () => {
-    const f = new Date(from).getTime();
-    const t = new Date(to).getTime();
-    if (isNaN(f) || isNaN(t)) return setErr("Please enter valid dates.");
+    if (!days?.from) return setErr("Pick a start date on the calendar.");
+    const f = combine(days.from, fromT);
+    const t = combine(days.to ?? days.from, toT);
+    if (isNaN(f) || isNaN(t)) return setErr("Please enter valid times.");
     if (f >= t) return setErr("Start must be before end.");
     if (t > Date.now() + 60e3) return setErr("End cannot be in the future.");
     onChange({ from: f, to: t });
@@ -61,9 +72,9 @@ export function DateRangePicker({ value, onChange }: { value: Range; onChange: (
           <CalendarClock className="h-4 w-4 shrink-0 text-muted-foreground" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[min(92vw,560px)] p-0">
-        <div className="grid sm:grid-cols-[170px_1fr]">
-          <div className="border-b border-border p-2 sm:border-b-0 sm:border-r">
+      <PopoverContent align="start" sideOffset={6} collisionPadding={12} className="w-auto max-w-[96vw] p-0">
+        <div className="flex flex-col sm:flex-row">
+          <div className="border-b border-border p-2 sm:w-40 sm:border-b-0 sm:border-r">
             <p className="px-2 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Quick select</p>
             {PRESETS.map((p) => (
               <button
@@ -78,20 +89,29 @@ export function DateRangePicker({ value, onChange }: { value: Range; onChange: (
               </button>
             ))}
           </div>
-          <div className="space-y-3 p-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Custom range</p>
-            <div className="space-y-1.5">
-              <Label htmlFor="dr-from">From</Label>
-              <Input id="dr-from" type="datetime-local" step={1} value={from} onChange={(e) => setFrom(e.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="dr-to">To</Label>
-              <Input id="dr-to" type="datetime-local" step={1} value={to} onChange={(e) => setTo(e.target.value)} />
-            </div>
-            {err && <p className="text-sm text-destructive">{err}</p>}
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>Cancel</Button>
-              <Button size="sm" onClick={apply}>Apply</Button>
+          <div className="flex flex-col">
+            <Calendar
+              mode="range"
+              selected={days}
+              onSelect={setDays}
+              defaultMonth={new Date(value.from)}
+              disabled={{ after: new Date() }}
+              className="p-3 pointer-events-auto"
+            />
+            <div className="grid grid-cols-2 gap-3 border-t border-border p-3">
+              <div className="space-y-1">
+                <Label htmlFor="dr-from" className="text-xs">From {days?.from ? format(days.from, "dd MMM") : ""}</Label>
+                <Input id="dr-from" type="time" step={1} value={fromT} onChange={(e) => setFromT(e.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="dr-to" className="text-xs">To {days?.to || days?.from ? format((days.to ?? days.from)!, "dd MMM") : ""}</Label>
+                <Input id="dr-to" type="time" step={1} value={toT} onChange={(e) => setToT(e.target.value)} />
+              </div>
+              {err && <p className="col-span-2 text-sm text-destructive">{err}</p>}
+              <div className="col-span-2 flex justify-end gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>Cancel</Button>
+                <Button size="sm" onClick={apply}>Apply</Button>
+              </div>
             </div>
           </div>
         </div>

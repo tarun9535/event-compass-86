@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { FieldPicker } from "./FieldPicker";
 import {
   NO_VALUE_OPS, OPERATORS, labelFor, newCondition, newGroup,
   type Condition, type Group, type OperatorId,
@@ -72,12 +73,7 @@ export function ConditionBuilder({ group, fields, onChange, onRemove, depth = 0,
             />
           ) : (
             <div key={c.id} className="grid grid-cols-1 gap-2 rounded-md bg-muted/60 p-2 md:grid-cols-[1fr_1fr_1.3fr_auto]">
-              <Select value={c.field} onValueChange={(v) => setChild(i, { ...c, field: v })}>
-                <SelectTrigger className="bg-background"><SelectValue placeholder="Field" /></SelectTrigger>
-                <SelectContent>
-                  {fields.map((f) => <SelectItem key={f} value={f}>{labelFor(f)}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <FieldPicker value={c.field} fields={fields} onChange={(v) => setChild(i, { ...c, field: v })} />
               <Select value={c.op} onValueChange={(v) => setChild(i, { ...c, op: v as OperatorId })}>
                 <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
                 <SelectContent>
