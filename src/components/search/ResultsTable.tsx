@@ -18,7 +18,7 @@ export function ColumnSettings({
     if (to < 0 || to >= prefs.order.length) return;
     const order = [...prefs.order];
     const [x] = order.splice(from, 1);
-    order.splice(to, 0, x);
+    order.splice(to, 0, x!);
     onChange({ ...prefs, order });
   };
   return (

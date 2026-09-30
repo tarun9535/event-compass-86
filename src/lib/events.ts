@@ -49,7 +49,7 @@ export const FIELD_LABELS: Record<string, string> = {
   raw_event: "Raw Event",
 };
 export const labelFor = (f: string) =>
-  FIELD_LABELS[f] ?? f.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+  FIELD_LABELS[f] ?? f.split("_").map((w) => (w[0] ?? "").toUpperCase() + w.slice(1)).join(" ");
 
 // ---------- deterministic mock data ----------
 function rng(seed: number) {
@@ -59,7 +59,7 @@ function rng(seed: number) {
   };
 }
 
-const pick = <T,>(r: () => number, arr: readonly T[]) => arr[Math.floor(r() * arr.length)];
+const pick = <T,>(r: () => number, arr: readonly T[]) => arr[Math.floor(r() * arr.length)] as T;
 const ip = (r: () => number, pre = "10.") =>
   pre + [0, 0, 0].slice(pre.split(".").length - 1).map(() => Math.floor(r() * 254) + 1).join(".");
 
