@@ -143,7 +143,7 @@ export function getEvents(c: Collector, now: number): EventRecord[] {
     t -= Math.floor(r() * 160000) + 5000; // 1000 events spread across ~1 day
     const src = ip(r, "10.");
     const f = makeFields(c, r);
-    for (const k of Object.keys(f)) if (r() < 0.07) f[k] = ""; // some blank cells
+    for (const k of Object.keys(f)) if (r() < 0.07) (f as Record<string, string | number>)[k] = ""; // some blank cells
     const d = new Date(t);
     const pri = pick(r, [12, 13, 14]);
     const raw =

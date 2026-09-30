@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { DateRange } from "react-day-picker";
 import { CalendarClock } from "lucide-react";
 import { format } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -34,7 +35,7 @@ const combine = (d: Date, time: string) => {
 
 export function DateRangePicker({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
   const [open, setOpen] = useState(false);
-  const [days, setDays] = useState<{ from?: Date; to?: Date } | undefined>();
+  const [days, setDays] = useState<DateRange | undefined>();
   const [fromT, setFromT] = useState("00:00:00");
   const [toT, setToT] = useState("23:59:59");
   const [err, setErr] = useState("");
@@ -91,8 +92,8 @@ export function DateRangePicker({ value, onChange }: { value: Range; onChange: (
           <div className="flex flex-col">
             <Calendar
               mode="range"
-              selected={days as never}
-              onSelect={(r: { from?: Date; to?: Date } | undefined) => setDays(r)}
+              selected={days}
+              onSelect={setDays}
               defaultMonth={new Date(value.from)}
               disabled={{ after: new Date() }}
               className="p-3 pointer-events-auto"
