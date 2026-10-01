@@ -1,0 +1,3 @@
+- [ ] Ignore-case option in conditions
+- [ ] Icons on operators
+- [ ] Calendar highlights full from-to range
