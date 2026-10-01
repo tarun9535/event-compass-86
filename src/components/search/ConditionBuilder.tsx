@@ -72,12 +72,12 @@ export function ConditionBuilder({ group, fields, onChange, onRemove, depth = 0,
               onSubmit={onSubmit}
             />
           ) : (
-            <div key={c.id} className="grid grid-cols-1 gap-2 rounded-md bg-muted/60 p-2 md:grid-cols-[1fr_1fr_1.3fr_auto]">
+            <div key={c.id} className="grid grid-cols-1 gap-2 rounded-md bg-muted/60 p-2 md:grid-cols-[1fr_1fr_1.3fr_auto_auto]">
               <FieldPicker value={c.field} fields={fields} onChange={(v) => setChild(i, { ...c, field: v })} />
               <Select value={c.op} onValueChange={(v) => setChild(i, { ...c, op: v as OperatorId })}>
                 <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {OPERATORS.map((o) => <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>)}
+                  {OPERATORS.map((o) => <SelectItem key={o.id} value={o.id}><span className="inline-block w-5 text-center font-mono text-primary">{o.icon}</span> {o.label.toLowerCase()}</SelectItem>)}
                 </SelectContent>
               </Select>
               <Input
@@ -88,6 +88,14 @@ export function ConditionBuilder({ group, fields, onChange, onRemove, depth = 0,
                 onChange={(e) => setChild(i, { ...c, value: e.target.value })}
                 onKeyDown={(e) => e.key === "Enter" && onSubmit()}
               />
+              <Button
+                variant={c.caseSensitive ? "outline" : "secondary"}
+                size="sm"
+                className="font-mono"
+                title={c.caseSensitive ? "Match case (click to ignore case)" : "Ignore case (click to match case)"}
+                aria-pressed={!c.caseSensitive}
+                onClick={() => setChild(i, { ...c, caseSensitive: !c.caseSensitive })}
+              >{c.caseSensitive ? "Aa" : "aA"}<span className="text-[10px] font-sans">{c.caseSensitive ? "Match case" : "Ignore case"}</span></Button>
               <Button variant="outline" size="icon" aria-label="Remove condition" onClick={() => setChild(i, null)}>
                 <X />
               </Button>
