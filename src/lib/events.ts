@@ -16,26 +16,26 @@ export const COLLECTORS = [
 export type Collector = (typeof COLLECTORS)[number];
 
 export const OPERATORS = [
-  { id: "EQUALS", label: "EQUALS", sym: "=" },
-  { id: "NOT_EQUALS", label: "NOT EQUALS", sym: "!=" },
-  { id: "CONTAINS", label: "CONTAINS", sym: "CONTAINS" },
-  { id: "NOT_CONTAINS", label: "NOT CONTAINS", sym: "NOT CONTAINS" },
-  { id: "STARTS_WITH", label: "STARTS WITH", sym: "STARTS WITH" },
-  { id: "ENDS_WITH", label: "ENDS WITH", sym: "ENDS WITH" },
-  { id: "GT", label: "GREATER THAN", sym: ">" },
-  { id: "GTE", label: "GREATER THAN OR EQUAL", sym: ">=" },
-  { id: "LT", label: "LESS THAN", sym: "<" },
-  { id: "LTE", label: "LESS THAN OR EQUAL", sym: "<=" },
-  { id: "IN", label: "IN (comma separated)", sym: "IN" },
-  { id: "NOT_IN", label: "NOT IN (comma separated)", sym: "NOT IN" },
-  { id: "REGEX", label: "MATCHES REGEX", sym: "MATCHES" },
-  { id: "EXISTS", label: "EXISTS", sym: "EXISTS" },
-  { id: "NOT_EXISTS", label: "NOT EXISTS", sym: "NOT EXISTS" },
+  { id: "EQUALS", icon: "=", label: "EQUALS", sym: "=" },
+  { id: "NOT_EQUALS", icon: "≠", label: "NOT EQUALS", sym: "!=" },
+  { id: "CONTAINS", icon: "∋", label: "CONTAINS", sym: "CONTAINS" },
+  { id: "NOT_CONTAINS", icon: "∌", label: "NOT CONTAINS", sym: "NOT CONTAINS" },
+  { id: "STARTS_WITH", icon: "⇥", label: "STARTS WITH", sym: "STARTS WITH" },
+  { id: "ENDS_WITH", icon: "↤", label: "ENDS WITH", sym: "ENDS WITH" },
+  { id: "GT", icon: ">", label: "GREATER THAN", sym: ">" },
+  { id: "GTE", icon: "≥", label: "GREATER THAN OR EQUAL", sym: ">=" },
+  { id: "LT", icon: "<", label: "LESS THAN", sym: "<" },
+  { id: "LTE", icon: "≤", label: "LESS THAN OR EQUAL", sym: "<=" },
+  { id: "IN", icon: "∈", label: "IN (comma separated)", sym: "IN" },
+  { id: "NOT_IN", icon: "∉", label: "NOT IN (comma separated)", sym: "NOT IN" },
+  { id: "REGEX", icon: ".*", label: "MATCHES REGEX", sym: "MATCHES" },
+  { id: "EXISTS", icon: "∃", label: "EXISTS", sym: "EXISTS" },
+  { id: "NOT_EXISTS", icon: "∄", label: "NOT EXISTS", sym: "NOT EXISTS" },
 ] as const;
 export type OperatorId = (typeof OPERATORS)[number]["id"];
 export const NO_VALUE_OPS: OperatorId[] = ["EXISTS", "NOT_EXISTS"];
 
-export type Condition = { kind: "cond"; id: string; field: string; op: OperatorId; value: string };
+export type Condition = { kind: "cond"; id: string; field: string; op: OperatorId; value: string; caseSensitive?: boolean };
 export type Group = { kind: "group"; id: string; logic: "AND" | "OR"; children: Node[] };
 export type Node = Condition | Group;
 
@@ -163,8 +163,9 @@ function evalCond(rec: EventRecord, c: Condition): boolean {
   if (c.op === "EXISTS") return has;
   if (c.op === "NOT_EXISTS") return !has;
   if (c.value.trim() === "") return true; // incomplete conditions are ignored
-  const s = String(raw ?? "").toLowerCase();
-  const v = c.value.trim().toLowerCase();
+  const cs = !!c.caseSensitive;
+  const s = cs ? String(raw ?? "") : String(raw ?? "").toLowerCase();
+  const v = cs ? c.value.trim() : c.value.trim().toLowerCase();
   const num = Number(raw);
   const nv = Number(c.value);
   const numeric = has && !isNaN(num) && !isNaN(nv);
@@ -183,7 +184,7 @@ function evalCond(rec: EventRecord, c: Condition): boolean {
     case "IN": return list.includes(s);
     case "NOT_IN": return !list.includes(s);
     case "REGEX":
-      try { return new RegExp(c.value, "i").test(String(raw ?? "")); } catch { return false; }
+      try { return new RegExp(c.value, cs ? "" : "i").test(String(raw ?? "")); } catch { return false; }
   }
 }
 
@@ -211,7 +212,7 @@ export function toQuery(n: Node, root = true): string {
     const sym = OPERATORS.find((o) => o.id === n.op)!.sym;
     if (NO_VALUE_OPS.includes(n.op)) return `${n.field} ${sym}`;
     const val = n.op === "IN" || n.op === "NOT_IN" ? `(${n.value})` : `"${n.value}"`;
-    return `${n.field} ${sym} ${val}`;
+    return `${n.field} ${sym} ${val}${n.caseSensitive ? " MATCH_CASE" : ""}`;
   }
   const parts = n.children.map((c) => toQuery(c, false)).filter(Boolean);
   if (!parts.length) return "";

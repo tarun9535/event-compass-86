@@ -96,7 +96,12 @@ export function DateRangePicker({ value, onChange }: { value: Range; onChange: (
               onSelect={setDays}
               defaultMonth={new Date(value.from)}
               disabled={{ after: new Date() }}
-              className="p-3 pointer-events-auto"
+              className="p-3 pointer-events-auto [&_[data-range-middle=true]]:bg-transparent [&_[data-range-middle=true]]:text-foreground"
+              classNames={{
+                range_start: "bg-primary/20 rounded-l-md",
+                range_middle: "bg-primary/20 rounded-none",
+                range_end: "bg-primary/20 rounded-r-md",
+              }}
             />
             <div className="grid grid-cols-2 gap-3 border-t border-border p-3">
               <div className="space-y-1">
