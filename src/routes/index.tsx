@@ -401,10 +401,10 @@ function hint(k: string, v: string): string | null {
 type Risk = "critical" | "high" | "medium" | "low" | "info";
 function riskOf(rec: EventRecord): { level: Risk; reason: string } {
   const s = (k: string) => String(rec[k] ?? "").toLowerCase();
-  if (s("severity") === "critical" || /ransom|mimikatz|cobalt/.test(s("threat_name"))) return { level: "critical", reason: `Threat: ${rec.threat_name || rec.severity}` };
+  if (s("severity") === "critical" || /ransom|mimikatz|cobalt/.test(s("threat_name"))) return { level: "critical", reason: `Threat: ${rec["threat_name"] || rec["severity"]}` };
   if (s("severity") === "high") return { level: "high", reason: "High severity detection" };
   if (["4625", "4740", "4720"].includes(s("event_id"))) return { level: "high", reason: WIN_EVENTS[s("event_id")]! };
-  if (["new-inboxrule", "harddelete", "set-mailbox"].includes(s("operation"))) return { level: "medium", reason: `Sensitive mailbox action: ${rec.operation}` };
+  if (["new-inboxrule", "harddelete", "set-mailbox"].includes(s("operation"))) return { level: "medium", reason: `Sensitive mailbox action: ${rec["operation"]}` };
   if (s("action") === "deny" || s("mnemonic") === "login_failed" || s("status") === "failure" || s("result_status") === "failed") return { level: "medium", reason: "Blocked or failed activity" };
   if (s("severity") === "medium" || s("level") === "warning") return { level: "medium", reason: "Warning-level event" };
   if (s("severity") === "low") return { level: "low", reason: "Low severity" };
@@ -451,9 +451,9 @@ function EventDetail({ rec, tz, conds, onAddFilter }: { rec: EventRecord; tz: st
   if (other.length) grouped.push({ name: "Other", fields: other });
 
   const related = useMemo(() => {
-    const list = getEvents(rec.collector as Collector, Date.now());
+    const list = getEvents(rec["collector"] as Collector, Date.now());
     const sameIp = list.filter((e) => e.source_ip === rec.source_ip);
-    const key = rec.user ? "user" : rec.host ? "host" : null;
+    const key = rec["user"] ? "user" : rec["host"] ? "host" : null;
     const sameKey = key ? list.filter((e) => e[key] === rec[key]).length : 0;
     const hourAgo = rec.timestamp - 3600000;
     const lastHour = sameIp.filter((e) => e.timestamp >= hourAgo && e.timestamp <= rec.timestamp).length;
@@ -461,7 +461,7 @@ function EventDetail({ rec, tz, conds, onAddFilter }: { rec: EventRecord; tz: st
   }, [rec]);
 
   const facts: [string, string][] = [
-    ["Collector", String(rec.collector ?? "—")],
+    ["Collector", String(rec["collector"] ?? "—")],
     ["Time", `${fmt(rec.timestamp)} (${tz})`],
     ["Age", relTime(rec.timestamp)],
     ["Source", rec.source_ip],
