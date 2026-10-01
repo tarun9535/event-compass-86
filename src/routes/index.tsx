@@ -309,7 +309,7 @@ function SearchPage() {
 
         <Sheet open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
           <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
-            {selected && <EventDetail rec={selected} tz={tz} conds={activeConds(applied)} />}
+            {selected && <EventDetail rec={selected} tz={tz} conds={activeConds(applied)} onAddFilter={(f, v, ex) => { setSelected(null); addFilter(f, v, ex); }} />}
           </SheetContent>
         </Sheet>
         <Toaster />
@@ -373,53 +373,180 @@ function Mark({ text, terms }: { text: string; terms: string[] }) {
   return <>{parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded bg-warning/40 px-0.5 text-foreground">{p}</mark> : p))}</>;
 }
 
-function EventDetail({ rec, tz, conds }: { rec: EventRecord; tz: string; conds: Condition[] }) {
-  const entries = Object.entries(rec).filter(([k]) => k !== "id" && k !== "raw_event");
+const GROUPS: { name: string; fields: string[] }[] = [
+  { name: "Network", fields: ["source_ip", "source_port", "destination_ip", "destination_port", "destination_country", "client_ip", "direction", "protocol", "service", "interface", "vlan", "sent_bytes", "received_bytes", "application_category"] },
+  { name: "Identity", fields: ["user", "domain", "logon_type", "event_id", "operation", "workload", "status", "result_status"] },
+  { name: "Endpoint", fields: ["host", "devname", "process", "file_path"] },
+  { name: "Security", fields: ["action", "severity", "level", "threat_name", "confidence", "policy_id", "facility", "mnemonic", "message"] },
+];
+const WIN_EVENTS: Record<string, string> = {
+  "4624": "Successful logon", "4625": "Failed logon", "4634": "Logoff", "4672": "Special privileges assigned",
+  "4688": "New process created", "4720": "User account created", "4740": "Account locked out",
+};
+const LOGON_TYPES: Record<string, string> = { "2": "Interactive", "3": "Network", "5": "Service", "7": "Unlock", "10": "Remote (RDP)" };
+const PROTOCOLS: Record<string, string> = { "1": "ICMP", "6": "TCP", "17": "UDP" };
+const PORTS: Record<string, string> = { "22": "SSH", "53": "DNS", "80": "HTTP", "443": "HTTPS", "445": "SMB", "3389": "RDP", "8080": "HTTP-alt" };
+
+function hint(k: string, v: string): string | null {
+  if (!v) return null;
+  if (k === "event_id") return WIN_EVENTS[v] ?? null;
+  if (k === "logon_type") return LOGON_TYPES[v] ?? null;
+  if (k === "protocol") return PROTOCOLS[v] ?? null;
+  if (k.endsWith("_port")) return PORTS[v] ?? null;
+  if (k.endsWith("_bytes")) { const n = Number(v); return n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : null; }
+  if (k.endsWith("_ip") || k === "source_ip") return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(v) ? "Private / internal" : "Public / external";
+  return null;
+}
+
+type Risk = "critical" | "high" | "medium" | "low" | "info";
+function riskOf(rec: EventRecord): { level: Risk; reason: string } {
+  const s = (k: string) => String(rec[k] ?? "").toLowerCase();
+  if (s("severity") === "critical" || /ransom|mimikatz|cobalt/.test(s("threat_name"))) return { level: "critical", reason: `Threat: ${rec.threat_name || rec.severity}` };
+  if (s("severity") === "high") return { level: "high", reason: "High severity detection" };
+  if (["4625", "4740", "4720"].includes(s("event_id"))) return { level: "high", reason: WIN_EVENTS[s("event_id")]! };
+  if (["new-inboxrule", "harddelete", "set-mailbox"].includes(s("operation"))) return { level: "medium", reason: `Sensitive mailbox action: ${rec.operation}` };
+  if (s("action") === "deny" || s("mnemonic") === "login_failed" || s("status") === "failure" || s("result_status") === "failed") return { level: "medium", reason: "Blocked or failed activity" };
+  if (s("severity") === "medium" || s("level") === "warning") return { level: "medium", reason: "Warning-level event" };
+  if (s("severity") === "low") return { level: "low", reason: "Low severity" };
+  return { level: "info", reason: "Informational activity" };
+}
+const RISK_CLS: Record<Risk, string> = {
+  critical: "bg-destructive text-destructive-foreground",
+  high: "bg-destructive/15 text-destructive",
+  medium: "bg-warning/25 text-foreground",
+  low: "bg-primary/10 text-primary",
+  info: "bg-muted text-muted-foreground",
+};
+
+function summary(rec: EventRecord): string {
+  const g = (k: string) => (rec[k] === undefined || rec[k] === "" ? null : String(rec[k]));
+  if (g("event_id")) return `${WIN_EVENTS[g("event_id")!] ?? `Event ${g("event_id")}`}${g("user") ? ` for ${g("user")}` : ""}${g("host") ? ` on ${g("host")}` : ""}${g("logon_type") ? ` (${LOGON_TYPES[g("logon_type")!] ?? "type " + g("logon_type")} logon)` : ""}.`;
+  if (g("threat_name")) return `${g("threat_name")} ${g("action") ?? "seen"} on ${g("host") ?? rec.source_ip}${g("user") ? ` (user ${g("user")})` : ""}${g("file_path") ? ` — ${g("file_path")}` : ""}.`;
+  if (g("operation")) return `${g("user") ?? "A user"} performed ${g("operation")} in ${g("workload") ?? "Exchange"} from ${g("client_ip") ?? rec.source_ip} — ${g("result_status") ?? "unknown result"}.`;
+  if (g("destination_ip")) return `${(g("direction") ?? "Traffic")} ${g("service") ?? ""} traffic from ${rec.source_ip}${g("source_port") ? ":" + g("source_port") : ""} to ${g("destination_ip")}${g("destination_port") ? ":" + g("destination_port") : ""}${g("destination_country") ? ` (${g("destination_country")})` : ""} was ${g("action") ?? "logged"}.`;
+  if (g("message")) return `${g("message")}${g("interface") ? ` on ${g("interface")}` : ""}${g("vlan") ? `, VLAN ${g("vlan")}` : ""}.`;
+  return `Event from ${rec.source_ip}.`;
+}
+
+function relTime(t: number) {
+  const s = Math.round((Date.now() - t) / 1000);
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+}
+
+function EventDetail({ rec, tz, conds, onAddFilter }: { rec: EventRecord; tz: string; conds: Condition[]; onAddFilter: (f: string, v: string, ex: boolean) => void }) {
   const filtered = new Set(conds.map((c) => c.field));
+  const risk = riskOf(rec);
   const copy = (text: string, label: string) => {
     navigator.clipboard.writeText(text);
     toast.success(`${label} copied`);
   };
+  const all = Object.keys(rec).filter((k) => !["id", "raw_event", "timestamp", "collector"].includes(k));
+  const blanks = all.filter((k) => rec[k] === "" || rec[k] === undefined);
+  const grouped = GROUPS.map((g) => ({ name: g.name, fields: g.fields.filter((f) => all.includes(f)) })).filter((g) => g.fields.length);
+  const used = new Set(grouped.flatMap((g) => g.fields));
+  const other = all.filter((k) => !used.has(k));
+  if (other.length) grouped.push({ name: "Other", fields: other });
+
+  const related = useMemo(() => {
+    const list = getEvents(rec.collector as Collector, Date.now());
+    const sameIp = list.filter((e) => e.source_ip === rec.source_ip);
+    const key = rec.user ? "user" : rec.host ? "host" : null;
+    const sameKey = key ? list.filter((e) => e[key] === rec[key]).length : 0;
+    const hourAgo = rec.timestamp - 3600000;
+    const lastHour = sameIp.filter((e) => e.timestamp >= hourAgo && e.timestamp <= rec.timestamp).length;
+    return { sameIp: sameIp.length, key, sameKey, lastHour };
+  }, [rec]);
+
+  const facts: [string, string][] = [
+    ["Collector", String(rec.collector ?? "—")],
+    ["Time", `${fmt(rec.timestamp)} (${tz})`],
+    ["Age", relTime(rec.timestamp)],
+    ["Source", rec.source_ip],
+  ];
+
   return (
     <>
       <SheetHeader>
-        <SheetTitle>Event details</SheetTitle>
-        <SheetDescription className="font-mono text-xs">{fmt(rec.timestamp)} ({tz}) · {rec.source_ip}</SheetDescription>
+        <div className="flex items-center gap-2">
+          <span className={cn("rounded px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide", RISK_CLS[risk.level])}>{risk.level}</span>
+          <SheetTitle>Event details</SheetTitle>
+        </div>
+        <SheetDescription className="text-sm text-foreground">{summary(rec)}</SheetDescription>
+        <p className="text-xs text-muted-foreground">Why: {risk.reason}</p>
       </SheetHeader>
+
       <div className="mt-5 space-y-5">
+        <div className="grid grid-cols-2 gap-2">
+          {facts.map(([l, v]) => (
+            <div key={l} className="rounded-md border border-border p-2.5">
+              <div className="text-[11px] uppercase tracking-wide text-muted-foreground">{l}</div>
+              <div className="truncate font-mono text-xs" title={v}>{v}</div>
+            </div>
+          ))}
+        </div>
+
+        <div className="rounded-md border border-border p-3">
+          <h3 className="mb-2 text-sm font-semibold">Related activity <span className="font-normal text-muted-foreground">(this collector, last 24 h)</span></h3>
+          <ul className="space-y-1 text-xs">
+            <li className="flex justify-between"><span className="text-muted-foreground">Events from {rec.source_ip}</span><span className="font-mono font-semibold">{related.sameIp}</span></li>
+            <li className="flex justify-between"><span className="text-muted-foreground">Same source in the hour before</span><span className="font-mono font-semibold">{related.lastHour}</span></li>
+            {related.key && rec[related.key] !== "" && (
+              <li className="flex justify-between"><span className="text-muted-foreground">Events for {related.key} {String(rec[related.key])}</span><span className="font-mono font-semibold">{related.sameKey}</span></li>
+            )}
+          </ul>
+          <Button variant="outline" size="sm" className="mt-3" onClick={() => onAddFilter("source_ip", rec.source_ip, false)}>
+            <Search /> Show all events from this source
+          </Button>
+        </div>
+
+        {grouped.map((g) => (
+          <div key={g.name}>
+            <h3 className="mb-2 text-sm font-semibold">{g.name}</h3>
+            <dl className="divide-y divide-border rounded-md border border-border">
+              {g.fields.map((k) => {
+                const shown = String(rec[k] ?? "");
+                const hit = filtered.has(k);
+                const h = hint(k, shown);
+                return (
+                  <div key={k} className={cn("group grid grid-cols-[38%_62%] gap-2 px-3 py-2 text-sm", hit && "border-l-2 border-l-primary bg-primary/5")}>
+                    <dt className={cn("text-xs", hit ? "font-semibold text-primary" : "text-muted-foreground")}>
+                      {labelFor(k)}
+                      <div className="font-mono text-[10px] opacity-70">{k}</div>
+                    </dt>
+                    <dd className="flex items-start justify-between gap-2 break-all font-mono text-xs">
+                      <span>
+                        {k === "direction" && shown ? <Direction v={shown} /> : shown === "" ? <span className="italic text-muted-foreground">(blank)</span> : <Mark text={shown} terms={highlightTerms(conds, k)} />}
+                        {h && <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 font-sans text-[10px] text-muted-foreground">{h}</span>}
+                      </span>
+                      {shown !== "" && (
+                        <span className="flex shrink-0 gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                          <button aria-label={`Filter ${k}`} title="Add as filter" onClick={() => onAddFilter(k, shown, false)} className="text-primary"><Search className="h-3.5 w-3.5" /></button>
+                          <button aria-label={`Exclude ${k}`} title="Exclude value" onClick={() => onAddFilter(k, shown, true)} className="text-destructive"><XCircle className="h-3.5 w-3.5" /></button>
+                          <button aria-label={`Copy ${k}`} title="Copy value" onClick={() => copy(shown, k)} className="text-muted-foreground hover:text-foreground"><Copy className="h-3.5 w-3.5" /></button>
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </div>
+        ))}
+
+        {blanks.length > 0 && <p className="text-xs text-muted-foreground">{blanks.length} field(s) blank in this event: {blanks.map(labelFor).join(", ")}</p>}
+
         <div>
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-sm font-semibold">Raw event</h3>
-            <Button variant="outline" size="sm" onClick={() => copy(JSON.stringify(rec, null, 2), "Event")}><Copy /> Copy JSON</Button>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => copy(rec.raw_event, "Raw event")}><Copy /> Raw</Button>
+              <Button variant="outline" size="sm" onClick={() => copy(JSON.stringify(rec, null, 2), "Event")}><Copy /> JSON</Button>
+            </div>
           </div>
           <pre className="whitespace-pre-wrap break-all rounded-md bg-muted p-3 font-mono text-xs"><Mark text={rec.raw_event} terms={highlightTerms(conds)} /></pre>
-        </div>
-        <div>
-          <h3 className="mb-2 text-sm font-semibold">Parsed fields</h3>
-          <dl className="divide-y divide-border rounded-md border border-border">
-            {entries.map(([k, v]) => {
-              const shown = k === "timestamp" ? `${fmt(v as number)} (${tz}) · ${new Date(v as number).toISOString()}` : String(v ?? "");
-              const hit = filtered.has(k);
-              return (
-                <div key={k} className={cn("group grid grid-cols-[40%_60%] gap-2 px-3 py-2 text-sm", hit && "border-l-2 border-l-primary bg-primary/5")}>
-                  <dt className={cn("font-mono text-xs", hit ? "font-semibold text-primary" : "text-muted-foreground")}>{k}</dt>
-                  <dd className="flex items-start justify-between gap-2 break-all font-mono text-xs">
-                    <span>
-                      {k === "direction" && shown ? <Direction v={shown} /> : shown === "" ? <span className="text-muted-foreground italic">(blank)</span> : <Mark text={shown} terms={highlightTerms(conds, k)} />}
-                    </span>
-                    {shown !== "" && (
-                      <button
-                        aria-label={`Copy ${k}`}
-                        title="Copy value"
-                        onClick={() => copy(k === "timestamp" ? fmt(v as number) : shown, k)}
-                        className="shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
-                      ><Copy className="h-3.5 w-3.5" /></button>
-                    )}
-                  </dd>
-                </div>
-              );
-            })}
-          </dl>
         </div>
       </div>
     </>
