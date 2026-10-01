@@ -450,16 +450,6 @@ function EventDetail({ rec, tz, conds, onAddFilter }: { rec: EventRecord; tz: st
   const other = all.filter((k) => !used.has(k));
   if (other.length) grouped.push({ name: "Other", fields: other });
 
-  const related = useMemo(() => {
-    const list = getEvents(rec["collector"] as Collector, Date.now());
-    const sameIp = list.filter((e) => e.source_ip === rec.source_ip);
-    const key = rec["user"] ? "user" : rec["host"] ? "host" : null;
-    const sameKey = key ? list.filter((e) => e[key] === rec[key]).length : 0;
-    const hourAgo = rec.timestamp - 3600000;
-    const lastHour = sameIp.filter((e) => e.timestamp >= hourAgo && e.timestamp <= rec.timestamp).length;
-    return { sameIp: sameIp.length, key, sameKey, lastHour };
-  }, [rec]);
-
   const facts: [string, string][] = [
     ["Collector", String(rec["collector"] ?? "—")],
     ["Time", `${fmt(rec.timestamp)} (${tz})`],
@@ -479,6 +469,16 @@ function EventDetail({ rec, tz, conds, onAddFilter }: { rec: EventRecord; tz: st
       </SheetHeader>
 
       <div className="mt-5 space-y-5">
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-sm font-semibold">Raw event</h3>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => copy(rec.raw_event, "Raw event")}><Copy /> Raw</Button>
+              <Button variant="outline" size="sm" onClick={() => copy(JSON.stringify(rec, null, 2), "Event")}><Copy /> JSON</Button>
+            </div>
+          </div>
+          <pre className="whitespace-pre-wrap break-all rounded-md bg-muted p-3 font-mono text-xs"><Mark text={rec.raw_event} terms={highlightTerms(conds)} /></pre>
+        </div>
         <div className="grid grid-cols-2 gap-2">
           {facts.map(([l, v]) => (
             <div key={l} className="rounded-md border border-border p-2.5">
@@ -486,20 +486,6 @@ function EventDetail({ rec, tz, conds, onAddFilter }: { rec: EventRecord; tz: st
               <div className="truncate font-mono text-xs" title={v}>{v}</div>
             </div>
           ))}
-        </div>
-
-        <div className="rounded-md border border-border p-3">
-          <h3 className="mb-2 text-sm font-semibold">Related activity <span className="font-normal text-muted-foreground">(this collector, last 24 h)</span></h3>
-          <ul className="space-y-1 text-xs">
-            <li className="flex justify-between"><span className="text-muted-foreground">Events from {rec.source_ip}</span><span className="font-mono font-semibold">{related.sameIp}</span></li>
-            <li className="flex justify-between"><span className="text-muted-foreground">Same source in the hour before</span><span className="font-mono font-semibold">{related.lastHour}</span></li>
-            {related.key && rec[related.key] !== "" && (
-              <li className="flex justify-between"><span className="text-muted-foreground">Events for {related.key} {String(rec[related.key])}</span><span className="font-mono font-semibold">{related.sameKey}</span></li>
-            )}
-          </ul>
-          <Button variant="outline" size="sm" className="mt-3" onClick={() => onAddFilter("source_ip", rec.source_ip, false)}>
-            <Search /> Show all events from this source
-          </Button>
         </div>
 
         {grouped.map((g) => (
@@ -538,16 +524,6 @@ function EventDetail({ rec, tz, conds, onAddFilter }: { rec: EventRecord; tz: st
 
         {blanks.length > 0 && <p className="text-xs text-muted-foreground">{blanks.length} field(s) blank in this event: {blanks.map(labelFor).join(", ")}</p>}
 
-        <div>
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-sm font-semibold">Raw event</h3>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => copy(rec.raw_event, "Raw event")}><Copy /> Raw</Button>
-              <Button variant="outline" size="sm" onClick={() => copy(JSON.stringify(rec, null, 2), "Event")}><Copy /> JSON</Button>
-            </div>
-          </div>
-          <pre className="whitespace-pre-wrap break-all rounded-md bg-muted p-3 font-mono text-xs"><Mark text={rec.raw_event} terms={highlightTerms(conds)} /></pre>
-        </div>
       </div>
     </>
   );
