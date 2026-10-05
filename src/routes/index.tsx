@@ -445,10 +445,8 @@ function EventDetail({ rec, tz, conds, onAddFilter }: { rec: EventRecord; tz: st
   };
   const all = Object.keys(rec).filter((k) => !["id", "raw_event", "timestamp", "collector"].includes(k));
   const blanks = all.filter((k) => rec[k] === "" || rec[k] === undefined);
-  const grouped = GROUPS.map((g) => ({ name: g.name, fields: g.fields.filter((f) => all.includes(f)) })).filter((g) => g.fields.length);
-  const used = new Set(grouped.flatMap((g) => g.fields));
-  const other = all.filter((k) => !used.has(k));
-  if (other.length) grouped.push({ name: "Other", fields: other });
+  const rank = (k: string) => (filtered.has(k) ? 0 : blanks.includes(k) ? 2 : 1);
+  const orderedFields = [...all].sort((a, b) => rank(a) - rank(b));
 
   const facts: [string, string][] = [
     ["Collector", String(rec["collector"] ?? "—")],
@@ -488,23 +486,21 @@ function EventDetail({ rec, tz, conds, onAddFilter }: { rec: EventRecord; tz: st
           ))}
         </div>
 
-        {grouped.map((g) => (
-          <div key={g.name}>
-            <h3 className="mb-2 text-sm font-semibold">{g.name}</h3>
-            <dl className="divide-y divide-border rounded-md border border-border">
-              {g.fields.map((k) => {
+        <div>
+          <h3 className="mb-2 text-sm font-semibold">Attributes <span className="font-normal text-muted-foreground">({all.length})</span></h3>
+          <dl className="divide-y divide-border rounded-md border border-border">
+            {orderedFields.map((k) => {
                 const shown = String(rec[k] ?? "");
                 const hit = filtered.has(k);
                 const h = hint(k, shown);
                 return (
-                  <div key={k} className={cn("group grid grid-cols-[38%_62%] gap-2 px-3 py-2 text-sm", hit && "border-l-2 border-l-primary bg-primary/5")}>
-                    <dt className={cn("text-xs", hit ? "font-semibold text-primary" : "text-muted-foreground")}>
+                  <div key={k} className={cn("group grid grid-cols-[38%_62%] gap-2 px-3 py-1.5 text-sm", hit && "border-l-2 border-l-primary bg-primary/5")}>
+                    <dt className={cn("text-xs", hit ? "font-semibold text-primary" : "text-muted-foreground")} title={k}>
                       {labelFor(k)}
-                      <div className="font-mono text-[10px] opacity-70">{k}</div>
                     </dt>
                     <dd className="flex items-start justify-between gap-2 break-all font-mono text-xs">
                       <span>
-                        {k === "direction" && shown ? <Direction v={shown} /> : shown === "" ? <span className="italic text-muted-foreground">(blank)</span> : <Mark text={shown} terms={highlightTerms(conds, k)} />}
+                        {k === "direction" && shown ? <Direction v={shown} /> : shown === "" ? <span className="text-muted-foreground">—</span> : <Mark text={shown} terms={highlightTerms(conds, k)} />}
                         {h && <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 font-sans text-[10px] text-muted-foreground">{h}</span>}
                       </span>
                       {shown !== "" && (
@@ -517,10 +513,9 @@ function EventDetail({ rec, tz, conds, onAddFilter }: { rec: EventRecord; tz: st
                     </dd>
                   </div>
                 );
-              })}
-            </dl>
-          </div>
-        ))}
+            })}
+          </dl>
+        </div>
 
         {blanks.length > 0 && <p className="text-xs text-muted-foreground">{blanks.length} field(s) blank in this event: {blanks.map(labelFor).join(", ")}</p>}
 
