@@ -5,7 +5,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
-import { labelFor, type EventRecord } from "@/lib/events";
+import { labelFor, OPERATORS, type EventRecord, type OperatorId } from "@/lib/events";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { fmt } from "./DateRangePicker";
 
 export type ColPrefs = { order: string[]; hidden: string[] };
@@ -68,7 +69,7 @@ export function ColumnSettings({
 export function ResultsTable({
   rows, columns, tzLabel, highlight, onRowClick, onReorder, loading, onAddFilter,
 }: {
-  onAddFilter: (field: string, value: string, exclude: boolean) => void;
+  onAddFilter: (field: string, value: string, op: OperatorId) => void;
   rows: EventRecord[];
   columns: string[];
   tzLabel: string;
@@ -137,19 +138,26 @@ export function ResultsTable({
                   >
                     {c === "timestamp" ? fmt(r.timestamp) : c === "direction" && !blank ? <Direction v={String(v)} /> : blank ? "" : v}
                     {filterable && (
-                      <span className="ml-1.5 inline-flex gap-0.5 align-middle opacity-0 transition-opacity group-hover/cell:opacity-100">
-                        <button
-                          title={`Filter: ${c} = ${v}`}
-                          aria-label="Add as filter"
-                          className="text-primary hover:scale-110"
-                          onClick={(e) => { e.stopPropagation(); onAddFilter(c, String(v), false); }}
-                        ><CirclePlus className="h-3.5 w-3.5" /></button>
-                        <button
-                          title={`Exclude: ${c} != ${v}`}
-                          aria-label="Exclude value"
-                          className="text-destructive hover:scale-110"
-                          onClick={(e) => { e.stopPropagation(); onAddFilter(c, String(v), true); }}
-                        ><CircleMinus className="h-3.5 w-3.5" /></button>
+                      <span className="ml-1.5 inline-flex align-middle opacity-0 transition-opacity group-hover/cell:opacity-100" onClick={(e) => e.stopPropagation()}>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button title="Add filter with operator" aria-label="Add as filter" className="text-primary hover:scale-110">
+                              <CirclePlus className="h-3.5 w-3.5" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="start" className="w-64" onClick={(e) => e.stopPropagation()}>
+                            <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground">
+                              {labelFor(c)}: <span className="font-mono text-foreground">{String(v)}</span>
+                            </DropdownMenuLabel>
+                            <DropdownMenuSeparator />
+                            {OPERATORS.map((o) => (
+                              <DropdownMenuItem key={o.id} onSelect={() => onAddFilter(c, String(v), o.id)}>
+                                <span className="inline-block w-5 text-center font-mono text-primary">{o.icon}</span>
+                                {o.label.toLowerCase()}
+                              </DropdownMenuItem>
+                            ))}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </span>
                     )}
                   </td>
