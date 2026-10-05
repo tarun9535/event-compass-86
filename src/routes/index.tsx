@@ -144,15 +144,18 @@ function SearchPage() {
     }, 600);
   };
 
-  const addFilter = (field: string, value: string, exclude: boolean) => {
-    const cond: Condition = { kind: "cond", id: uid(), field, op: exclude ? "NOT_EQUALS" : "EQUALS", value };
+  const addFilter = (field: string, value: string, exclude: boolean | OperatorId) => {
+    const op: OperatorId = typeof exclude === "string" ? exclude : exclude ? "NOT_EQUALS" : "EQUALS";
+    const val = NO_VALUE_OPS.includes(op) ? "" : value;
+    const cond: Condition = { kind: "cond", id: uid(), field, op, value: val };
     const kids = query.children.filter(isActive);
     const next: Group = query.logic === "AND"
       ? { ...query, children: [...kids, cond] }
       : { kind: "group", id: uid(), logic: "AND", children: [...(kids.length ? [{ ...query, children: kids }] : []), cond] };
     setQuery(next);
     setShowBuilder(true);
-    toast.success(`${exclude ? "Excluded" : "Filtered"}: ${field} ${exclude ? "!=" : "="} ${value}`);
+    const sym = OPERATORS.find((o) => o.id === op)?.sym ?? op;
+    toast.success(`Filter added: ${field} ${sym} ${val}`);
     runSearch(next);
   };
 
