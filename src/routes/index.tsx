@@ -14,7 +14,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { cn } from "@/lib/utils";
 import {
   COLLECTORS, activeConds, activeFields, highlightTerms, uid, type Condition, evalNode, getEvents, isActive, labelFor, newGroup, toQuery,
-  type Collector, type EventRecord, type Group,
+  type Collector, type EventRecord, type Group, OPERATORS, NO_VALUE_OPS, type OperatorId,
 } from "@/lib/events";
 import { ConditionBuilder } from "@/components/search/ConditionBuilder";
 import { DateRangePicker, fmt, presetRange, type Range } from "@/components/search/DateRangePicker";
