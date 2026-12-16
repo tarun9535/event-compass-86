@@ -18,6 +18,7 @@ import {
 } from "@/lib/events";
 import { ConditionBuilder } from "@/components/search/ConditionBuilder";
 import { DateRangePicker, fmt, presetRange, type Range } from "@/components/search/DateRangePicker";
+import { EventTimeline } from "@/components/search/EventTimeline";
 import { ColumnSettings, Direction, ResultsTable, type ColPrefs } from "@/components/search/ResultsTable";
 
 export const Route = createFileRoute("/")({
@@ -68,6 +69,7 @@ function SearchPage() {
   const [results, setResults] = useState<EventRecord[]>([]);
   const [baseTotal, setBaseTotal] = useState(0);
   const [resultRange, setResultRange] = useState<Range | null>(null);
+  const [timelineParent, setTimelineParent] = useState<Range | "latest" | null>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<EventRecord | null>(null);
@@ -82,6 +84,7 @@ function SearchPage() {
 
   const loadLatest = useCallback((c: Collector) => {
     setLoading(true);
+    setTimelineParent(null);
     setTimeout(() => {
       const all = getEvents(c, Date.now());
       setResults(all.slice(0, PAGE_SIZE));
@@ -122,9 +125,9 @@ function SearchPage() {
   const forced = useMemo(() => (applied ? activeFields(applied) : new Set<string>()), [applied]);
   const columns = useMemo(() => prefs.order.filter((f) => forced.has(f) || !prefs.hidden.includes(f)), [prefs, forced]);
 
-  const runSearch = (q: Group = query) => {
-    let r = range;
-    if (range.preset) { r = presetRange(range.preset); setRange(r); }
+  const runSearch = (q: Group = query, overrideRange?: Range) => {
+    let r = overrideRange ?? range;
+    if (r.preset) { r = presetRange(r.preset); setRange(r); }
     setLoading(true);
     setTimeout(() => {
       try {
@@ -160,6 +163,7 @@ function SearchPage() {
   };
 
   const clearAll = () => {
+    setTimelineParent(null);
     setQuery(newGroup(fields.includes("action") ? "action" : fields.find((x) => !BASE_COLS.includes(x))));
     setRange(presetRange("24h"));
     loadLatest(collector);
@@ -176,6 +180,23 @@ function SearchPage() {
 
   const totalPages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
   const pageRows = results.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  const selectTimelineRange = (nextRange: Range) => {
+    if (timelineParent === null) setTimelineParent(resultRange ?? "latest");
+    setRange(nextRange);
+    runSearch(query, nextRange);
+  };
+
+  const returnToTimelineParent = () => {
+    const parent = timelineParent;
+    setTimelineParent(null);
+    if (parent === "latest") {
+      loadLatest(collector);
+    } else if (parent) {
+      setRange(parent);
+      runSearch(query, parent);
+    }
+  };
 
   const exportCsv = () => {
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -218,7 +239,7 @@ function SearchPage() {
                 </Select>
               </FieldRow>
               <FieldRow label="Date And Time">
-                {mounted && <DateRangePicker value={range} onChange={setRange} />}
+                {mounted && <DateRangePicker value={range} onChange={(nextRange) => { setTimelineParent(null); setRange(nextRange); }} />}
               </FieldRow>
             </div>
 
@@ -288,6 +309,14 @@ function SearchPage() {
                 )}
               </div>
             </div>
+
+            <EventTimeline
+              events={results}
+              range={resultRange}
+              canGoBack={timelineParent !== null}
+              onSelectRange={selectTimelineRange}
+              onBack={returnToTimelineParent}
+            />
 
             {mounted && (
               <ResultsTable

@@ -10,3 +10,4 @@
 <!-- LOVABLE:END -->
 
 - Event search uses in-browser sample data in src/lib/events.ts; column prefs saved per collector in localStorage — no backend connected yet.
+- Keep event-volume visualization in a focused search component; the search page supplies result events and handles range navigation so chart presentation stays separate from search state.
