@@ -109,10 +109,10 @@ export function EventTimeline({ events, range, canGoBack, onSelectRange, onBack 
   const [expanded, setExpanded] = useState(true);
 
   return (
-    <section className="border-t border-border pt-4" aria-label="Event volume over time">
+    <section className="border-t border-border pt-4" aria-label="Event volume histogram">
       <div className="mb-2 flex items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold">Event volume over time</h3>
+          <h3 className="text-sm font-semibold">Event volume histogram</h3>
           <p className="text-xs text-muted-foreground">
             {events.length.toLocaleString()} {events.length === 1 ? "event" : "events"} across the selected period
           </p>
@@ -137,15 +137,15 @@ export function EventTimeline({ events, range, canGoBack, onSelectRange, onBack 
         </div>
       </div>
 
-      <div id="event-volume-graph" hidden={!expanded}>
-        {points.length === 0 ? (
+      <div id="event-volume-graph">
+        {expanded && (points.length === 0 ? (
           <div className="flex h-56 items-center justify-center text-sm text-muted-foreground">
             No event activity in this time range.
           </div>
         ) : (
-          <div className="h-64 min-w-0 w-full" role="img" aria-label="Bar chart of event counts over time">
+          <div className="h-64 min-w-0 w-full" role="img" aria-label="Histogram of event counts over time">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={points} margin={{ top: 8, right: 12, bottom: 8, left: 8 }}>
+              <BarChart data={points} barCategoryGap={0} margin={{ top: 8, right: 12, bottom: 8, left: 8 }}>
                 <CartesianGrid stroke="var(--color-border)" strokeDasharray="4 4" vertical={false} />
                 <XAxis
                   dataKey="label"
@@ -171,8 +171,6 @@ export function EventTimeline({ events, range, canGoBack, onSelectRange, onBack 
                   dataKey="count"
                   name="Logs"
                   fill="var(--color-chart-1)"
-                  radius={[2, 2, 0, 0]}
-                  maxBarSize={38}
                   cursor={canDrill ? "pointer" : "default"}
                   onClick={(_entry, index) => {
                     const point = points[index];
@@ -184,7 +182,7 @@ export function EventTimeline({ events, range, canGoBack, onSelectRange, onBack 
               </BarChart>
             </ResponsiveContainer>
           </div>
-        )}
+        ))}
       </div>
     </section>
   );
